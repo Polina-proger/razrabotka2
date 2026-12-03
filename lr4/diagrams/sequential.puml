@@ -1,0 +1,25 @@
+@startuml
+skinparam defaultFontName SansSerif
+hide footbox
+actor Клиент as C
+participant Агрегатор as A
+database PostgreSQL as DB
+participant P1
+participant P2
+participant P3
+C -> A: GET /search
+A -> DB: Рейсы за дату
+DB --> A: Собственные рейсы
+A -> P1: GET /flights
+P1 --> A: Рейсы или отказ
+A -> P2: GET /flights
+P2 --> A: Рейсы или отказ
+A -> P3: GET /flights
+P3 --> A: Рейсы или отказ
+note over P1,P3
+  На каждого поставщика до 2 с
+  При ошибке один повтор после 200 мс в том же лимите
+end note
+A -> A: Составить до 20 маршрутов
+A --> C: Маршруты, список отказов и время\nили сообщение о недоступности
+@enduml

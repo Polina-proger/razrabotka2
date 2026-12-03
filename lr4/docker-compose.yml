@@ -1,0 +1,67 @@
+name: lr4-flights
+
+x-web: &web
+  image: lr4-flights:local
+  build: .
+  healthcheck:
+    test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=1)"]
+    interval: 2s
+    timeout: 2s
+    retries: 30
+
+x-provider: &provider
+  <<: *web
+  command: [uvicorn, "provider:app", --host, 0.0.0.0, --port, "8000", --workers, "1"]
+
+x-provider-env: &provider-env
+  JITTER: "0.30"
+  ERROR_RATE: "0.05"
+  SLOW_RATE: "0"
+  SLOW_DELAY: "3"
+  FLIGHTS_PER_DAY: "500"
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: flights
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: lab-local-only
+    volumes:
+      - flight-data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: [CMD, pg_isready, -h, "127.0.0.1", -U, lab, -d, flights]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  p1:
+    <<: *provider
+    environment: {<<: *provider-env, CARRIER: P1, BASE_DELAY: "0.3"}
+
+  p2:
+    <<: *provider
+    environment: {<<: *provider-env, CARRIER: P2, BASE_DELAY: "0.5"}
+
+  p3:
+    <<: *provider
+    environment: {<<: *provider-env, CARRIER: P3, BASE_DELAY: "0.8", SLOW_RATE: "0.10"}
+
+  search:
+    <<: *web
+    command: [uvicorn, "${SEARCH_MODULE:-search_sync}:app", --host, 0.0.0.0, --port, "8000", --workers, "1"]
+    ports: ["127.0.0.1:8000:8000"]
+    cap_add: [SYS_PTRACE]
+    stop_grace_period: 5s
+    environment:
+      DB_URL: postgresql+psycopg://lab:lab-local-only@db:5432/flights
+      PG_DSN: postgresql://lab:lab-local-only@db:5432/flights
+    depends_on:
+      db: {condition: service_healthy}
+      p1: {condition: service_healthy}
+      p2: {condition: service_healthy}
+      p3: {condition: service_healthy}
+
+volumes:
+  flight-data:
